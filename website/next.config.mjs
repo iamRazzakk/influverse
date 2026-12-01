@@ -14,6 +14,12 @@ const BACKEND_URL = (process.env.NEXT_PUBLIC_API_URL || 'http://2.24.156.101:500
  *    live on the CDN; the backend origin (http in dev) is added explicitly for API static files + socket.
  */
 const isProd = process.env.NODE_ENV === 'production';
+/**
+ * Set FORCE_HTTPS=true (at build time) only once the site is served over HTTPS (domain + SSL).
+ * On plain http (e.g. http://<vps-ip>:3000) `upgrade-insecure-requests` would make the browser load
+ * /_next/static CSS/JS over https, which fails and leaves the page unstyled.
+ */
+const forceHttps = process.env.FORCE_HTTPS === 'true';
 const backend = new URL(BACKEND_URL);
 const backendOrigin = backend.origin;
 const backendWs = `${backend.protocol === 'https:' ? 'wss:' : 'ws:'}//${backend.host}`;
@@ -33,7 +39,7 @@ const csp = [
   "form-action 'self'",
   "frame-src 'none'",
   "frame-ancestors 'none'",
-  ...(isProd ? ['upgrade-insecure-requests'] : []),
+  ...(forceHttps ? ['upgrade-insecure-requests'] : []),
 ].join('; ');
 
 const securityHeaders = [
@@ -42,8 +48,8 @@ const securityHeaders = [
   { key: 'X-Content-Type-Options', value: 'nosniff' },
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
   { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), payment=()' },
-  // Only meaningful over HTTPS; browsers ignore it on plain http (local / LAN dev).
-  ...(isProd ? [{ key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' }] : []),
+  // Only meaningful over HTTPS; browsers ignore it on plain http.
+  ...(forceHttps ? [{ key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' }] : []),
 ];
 
 /**
