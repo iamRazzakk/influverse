@@ -31,6 +31,12 @@ export default defineConfig(({ mode }) => {
     preview: {
       port: Number(env.PREVIEW_PORT) || 4173,
       host: true,
+      // Vite blocks unknown Host headers (DNS-rebinding guard). IPs and localhost are always allowed;
+      // domains must be listed. Extra ones: PREVIEW_ALLOWED_HOSTS=a.com,b.com in .env.
+      allowedHosts: [
+        'admin.influverse.ch',
+        ...(env.PREVIEW_ALLOWED_HOSTS || '').split(',').map((h) => h.trim()).filter(Boolean),
+      ],
       proxy: apiProxy,
     },
   };
