@@ -25,9 +25,16 @@ export const orderSweepProcessor = async () => {
   return { approved, completed };
 };
 
-/** Every 10 min: retry failed payouts, recover stuck ones, send pending ones whose account is ready. */
+/** Every 10 min: retry failed payouts and recover stuck ones. Held payouts are left alone. */
 export const payoutSweepProcessor = async () => {
   const sent = await PayoutService.sweep();
   if (sent) logger.info(`Payout sweep: ${sent} payout(s) attempted`);
+  return { sent };
+};
+
+/** Daily at PAYOUT_RELEASE_CRON in PAYOUT_RELEASE_TZ: send payouts whose hold is over. */
+export const payoutReleaseProcessor = async () => {
+  const sent = await PayoutService.releaseDue();
+  logger.info(`Payout release: ${sent} payout(s) sent after the hold period`);
   return { sent };
 };

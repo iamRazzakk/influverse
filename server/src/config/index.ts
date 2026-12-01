@@ -76,6 +76,26 @@ const envSchema = z.object({
   EMAIL_PASS: z.string().optional(),
   EMAIL_FROM: z.string().default("INFLUVERSE <no-reply@influverse.local>"),
 
+  /**
+   * Creator payouts wait this many days after the order is approved before they are sent
+   * (on top of Stripe's own settlement). An admin can release one earlier from the dashboard.
+   */
+  PAYOUT_HOLD_DAYS: z.coerce.number().min(0).max(90).default(7),
+  /** When the payout release job runs (cron, 5 fields) and in which time zone. Default: daily 09:00 US Eastern. */
+  PAYOUT_RELEASE_CRON: z.string().trim().min(9).default("0 9 * * *"),
+  PAYOUT_RELEASE_TZ: z
+    .string()
+    .trim()
+    .default("America/New_York")
+    .refine((tz) => {
+      try {
+        new Intl.DateTimeFormat("en-US", { timeZone: tz });
+        return true;
+      } catch {
+        return false;
+      }
+    }, "Unknown time zone (use an IANA name like America/New_York)"),
+
   SUPER_ADMIN_EMAIL: z.string().email().optional(),
   SUPER_ADMIN_PASSWORD: z.string().min(8).optional(),
 
@@ -148,6 +168,12 @@ const config = {
     domain: env.COOKIE_DOMAIN,
     secure: env.COOKIE_SECURE,
     sameSite: env.COOKIE_SAME_SITE,
+  },
+
+  payouts: {
+    holdDays: env.PAYOUT_HOLD_DAYS,
+    releaseCron: env.PAYOUT_RELEASE_CRON,
+    releaseTz: env.PAYOUT_RELEASE_TZ,
   },
 
   stripe: {

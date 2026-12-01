@@ -135,6 +135,9 @@ const adminList = async (query: { tab: "payments" | "payouts"; q?: string; page:
         failureMessage: p.failureMessage ?? null,
         paidAt: p.paidAt ?? null,
         createdAt: p.createdAt,
+        /** Still on hold until this time (null once due). The dashboard shows "Release now" for these. */
+        releaseAt: p.status === "pending" && p.releaseAt && p.releaseAt.getTime() > Date.now() ? p.releaseAt : null,
+        releasedEarly: Boolean(p.releasedEarly?.at),
       })),
       meta: { page: query.page, limit: query.limit, total, totalPages: Math.ceil(total / query.limit) },
       stats,

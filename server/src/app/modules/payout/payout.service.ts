@@ -20,7 +20,9 @@ import { Payout } from "./payout.model";
  * - The creator connects once: we create an Express account and send them to Stripe's hosted
  *   onboarding (bank details are entered on Stripe, never stored here).
  * - When the brand approves an order, a `payouts` row is created in the same transaction as the
- *   approval; right after commit `sendPayout()` creates the Stripe transfer to the creator's account.
+ *   approval, on hold until `releaseAt` (approval + PAYOUT_HOLD_DAYS, default 7). Nothing is sent
+ *   before that: the daily release job (PAYOUT_RELEASE_CRON in PAYOUT_RELEASE_TZ, default 09:00
+ *   US Eastern) sends what is due, and an admin can "Release now" from the dashboard.
  * - Transfers are sent in EUR from the platform's EUR balance. Do not attach the escrow charge as
  *   `source_transaction`: Stripe may settle the EUR Checkout charge into a USD balance transaction
  *   (for example, for a UK platform), and Stripe requires source and transfer currencies to match.
@@ -34,6 +36,12 @@ const STUCK_PROCESSING_MS = 15 * 60_000;
 const backoffMs = (attempts: number) => Math.min(6 * 3600_000, 5 * 60_000 * 2 ** Math.max(0, attempts - 1));
 
 const websiteUrl = (path: string) => `${(config.urls.website ?? "").replace(/\/$/, "")}${path}`;
+
+const DAY_MS = 24 * 3600_000;
+/** When a payout for an order approved at `from` may be sent. */
+const holdUntil = (from: Date = new Date()) => new Date(from.getTime() + config.payouts.holdDays * DAY_MS);
+/** Hold is over (rows from before the hold existed have no `releaseAt` → due). */
+const holdOver = (now: Date) => ({ $or: [{ releaseAt: { $exists: false } }, { releaseAt: null }, { releaseAt: { $lte: now } }] });
 
 const isReady = (account: Stripe.Account) =>
   Boolean(account.payouts_enabled) && account.capabilities?.transfers === "active";
@@ -206,6 +214,7 @@ const createForOrder = async (order: any, session: ClientSession) => {
         paymentId: order.paymentId,
         title: order.title,
         amountCents: order.priceCents,
+        releaseAt: holdUntil(order.approvedAt ? new Date(order.approvedAt) : new Date()),
       },
     ],
     { session },
@@ -216,15 +225,21 @@ const createForOrder = async (order: any, session: ClientSession) => {
 /**
  * Sends one payout. Safe to call any number of times from anywhere: the row is claimed with a
  * conditional update, and the Stripe idempotency key turns a repeated transfer into the same transfer.
+ * A payout still on hold (`releaseAt` in the future) is never claimed, whoever calls this.
  */
 const sendPayout = async (payoutId: string) => {
   const now = new Date();
   const claimed = await Payout.findOneAndUpdate(
     {
       _id: payoutId,
-      $or: [
-        { status: { $in: ["pending", "failed"] }, attempts: { $lt: MAX_ATTEMPTS } },
-        { status: "processing", updatedAt: { $lt: new Date(now.getTime() - STUCK_PROCESSING_MS) } },
+      $and: [
+        {
+          $or: [
+            { status: { $in: ["pending", "failed"] }, attempts: { $lt: MAX_ATTEMPTS } },
+            { status: "processing", updatedAt: { $lt: new Date(now.getTime() - STUCK_PROCESSING_MS) } },
+          ],
+        },
+        holdOver(now),
       ],
     },
     { $set: { status: "processing" } },
@@ -330,23 +345,39 @@ const retryFailedPayout = async (payoutId: string) => {
   return result;
 };
 
-/** Sends every waiting payout of a creator (called when their account becomes ready). */
+/** Sends every waiting payout of a creator whose hold is over (called when their account becomes ready). */
 const processPendingForCreator = async (creatorId: string) => {
-  const waiting = await Payout.find({ creatorId, status: { $in: ["pending", "failed"] }, attempts: { $lt: MAX_ATTEMPTS } })
+  const waiting = await Payout.find({
+    creatorId,
+    status: { $in: ["pending", "failed"] },
+    attempts: { $lt: MAX_ATTEMPTS },
+    ...holdOver(new Date()),
+  })
     .select("_id")
     .lean();
   for (const payout of waiting) await sendPayout(String(payout._id));
 };
 
+/** Only creators who can receive money — skips the rest without a Stripe call. */
+const readyCreatorIds = async (creatorIds: unknown[]) =>
+  new Set(
+    (
+      await CreatorProfile.find({ userId: { $in: creatorIds }, "stripeConnect.payoutsEnabled": true })
+        .select("userId")
+        .lean()
+    ).map((p) => String(p.userId)),
+  );
+
 /**
- * Worker (every 10 min): retries due failed payouts, recovers abandoned `processing` rows, and
- * sends pending payouts of creators whose accounts are ready (e.g. the webhook was missed).
+ * Worker (every 10 min): retries failed payouts whose backoff is over and recovers abandoned
+ * `processing` rows. It never sends a payout for the first time — that is the release job's
+ * (and the admin "Release now" button's) job, so the hold is respected.
  */
 const sweep = async () => {
   const now = new Date();
   const due = await Payout.find({
     $or: [
-      { status: { $in: ["pending", "failed"] }, attempts: { $lt: MAX_ATTEMPTS }, nextAttemptAt: { $lte: now } },
+      { status: "failed", attempts: { $lt: MAX_ATTEMPTS }, nextAttemptAt: { $lte: now } },
       { status: "processing", updatedAt: { $lt: new Date(now.getTime() - STUCK_PROCESSING_MS) } },
     ],
   })
@@ -355,21 +386,87 @@ const sweep = async () => {
     .lean();
   if (!due.length) return 0;
 
-  // Pending rows only make sense for creators who can receive money — skip the rest cheaply.
-  const readyCreators = new Set(
-    (
-      await CreatorProfile.find({ userId: { $in: due.map((p) => p.creatorId) }, "stripeConnect.payoutsEnabled": true })
-        .select("userId")
-        .lean()
-    ).map((p) => String(p.userId)),
-  );
+  const ready = await readyCreatorIds(due.map((p) => p.creatorId));
   let sent = 0;
   for (const payout of due) {
-    if (!readyCreators.has(String(payout.creatorId))) continue;
+    if (!ready.has(String(payout.creatorId))) continue;
     await sendPayout(String(payout._id));
     sent += 1;
   }
   return sent;
+};
+
+/**
+ * Release job (cron, default daily 09:00 America/New_York): sends every pending payout whose hold
+ * is over. Creators without a ready payout account are skipped; their money is sent when their
+ * account becomes ready. Works through the backlog in batches so a big day finishes in one run.
+ */
+const releaseDue = async () => {
+  const now = new Date();
+  let sent = 0;
+  let lastId: unknown = null;
+  for (let batch = 0; batch < 50; batch += 1) {
+    const due = await Payout.find({
+      status: "pending",
+      attempts: { $lt: MAX_ATTEMPTS },
+      ...holdOver(now),
+      ...(lastId ? { _id: { $gt: lastId } } : {}),
+    })
+      .sort({ _id: 1 })
+      .select("_id creatorId")
+      .limit(200)
+      .lean();
+    if (!due.length) break;
+    lastId = due[due.length - 1]._id;
+
+    const ready = await readyCreatorIds(due.map((p) => p.creatorId));
+    for (const payout of due) {
+      if (!ready.has(String(payout.creatorId))) continue;
+      await sendPayout(String(payout._id));
+      sent += 1;
+    }
+  }
+  return sent;
+};
+
+/**
+ * Admin "Release now": ends the hold of one pending payout and sends it immediately.
+ * If the creator has not finished payout setup yet, it stays pending and goes out as soon as they do.
+ */
+const releaseNow = async (payoutId: string, adminId: string) => {
+  const now = new Date();
+  const released = await Payout.findOneAndUpdate(
+    { _id: payoutId, status: "pending", releaseAt: { $gt: now } },
+    { $set: { releaseAt: now, releasedEarly: { adminId, at: now } } },
+    { new: false },
+  )
+    .select("_id code releaseAt")
+    .lean();
+  if (!released) {
+    const current = await Payout.findById(payoutId).select("status releaseAt").lean();
+    if (!current) throw new ApiError(StatusCodes.NOT_FOUND, "Payout not found");
+    if (current.status === "failed") throw new ApiError(StatusCodes.CONFLICT, "This payout failed — use Retry instead");
+    if (current.status !== "pending") throw new ApiError(StatusCodes.CONFLICT, `This payout is already ${current.status}`);
+    // Pending with the hold already over: just send it.
+  }
+
+  await sendPayout(payoutId);
+  const result = await Payout.findById(payoutId)
+    .select("code status attempts failureMessage stripeTransferId releaseAt creatorId")
+    .lean();
+  if (result?.status === "failed") {
+    throw new ApiError(StatusCodes.UNPROCESSABLE_ENTITY, result.failureMessage ?? "Stripe could not complete this payout");
+  }
+  const waitingForCreator = result?.status === "pending";
+  return {
+    code: result?.code,
+    status: result?.status,
+    stripeTransferId: result?.stripeTransferId ?? null,
+    heldUntil: released?.releaseAt ?? null,
+    message: waitingForCreator
+      ? "Released. The creator has not finished payout setup yet — it is sent automatically as soon as they do."
+      : "Payout sent to the creator's Stripe account.",
+  };
 };
 
 /* ------------------------------------------------------------------ creator payouts page */
@@ -395,6 +492,11 @@ const listForCreator = async (creatorId: string) => {
   const brands = await ConversationService.loadCounterparts(USER_ROLE.brand, brandIds);
   const brandName = (id: unknown) => brands.get(String(id))?.name ?? "Brand";
 
+  const now = Date.now();
+  const onHold = (p: (typeof payouts)[number]) => p.status === "pending" && p.releaseAt && new Date(p.releaseAt).getTime() > now;
+  const holdLabel = (releaseAt: Date) =>
+    `On hold until ${new Date(releaseAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: config.payouts.releaseTz })}`;
+
   const releasedRows = payouts.map((p) => ({
     id: p.code,
     orderId: String(p.orderId),
@@ -404,7 +506,16 @@ const listForCreator = async (creatorId: string) => {
     campaignTitle: p.title,
     amountCents: p.amountCents,
     status: p.status === "paid" ? ("paid_out" as const) : ("available" as const),
-    payoutMethod: p.status === "paid" ? "Stripe transfer" : account.payoutsEnabled ? "Sending to your bank" : "Set up payouts to receive",
+    payoutMethod:
+      p.status === "paid"
+        ? "Stripe transfer"
+        : onHold(p)
+          ? holdLabel(p.releaseAt!)
+          : account.payoutsEnabled
+            ? "Sending to your bank"
+            : "Set up payouts to receive",
+    /** When a held payout will be sent (null once it is due / paid). */
+    releaseAt: onHold(p) ? p.releaseAt : null,
     referenceCode: p.stripeTransferId ? `TRF-${p.code.split("-")[1]}` : `ESC-${p.orderCode.split("-")[1]}`,
   }));
   const escrowRows = escrowOrders.map((o) => ({
@@ -418,6 +529,7 @@ const listForCreator = async (creatorId: string) => {
     status: "in_escrow" as const,
     payoutMethod: "Escrow Pending (Brand Review)",
     referenceCode: `ESC-${o.code.split("-")[1]}`,
+    releaseAt: null,
   }));
 
   return {
@@ -431,10 +543,18 @@ const listForCreator = async (creatorId: string) => {
   };
 };
 
-/** Small view for the order page ("Payment released" / "Available"). */
+/** Small view for the order page ("Payment released" / "Available" / on hold until). */
 const statusForOrder = async (orderId: unknown) => {
-  const payout = await Payout.findOne({ orderId }).select("code status amountCents paidAt").lean();
-  return payout ? { code: payout.code, status: payout.status, amountCents: payout.amountCents, paidAt: payout.paidAt ?? null } : null;
+  const payout = await Payout.findOne({ orderId }).select("code status amountCents paidAt releaseAt").lean();
+  if (!payout) return null;
+  const held = payout.status === "pending" && payout.releaseAt && payout.releaseAt.getTime() > Date.now();
+  return {
+    code: payout.code,
+    status: payout.status,
+    amountCents: payout.amountCents,
+    paidAt: payout.paidAt ?? null,
+    releaseAt: held ? payout.releaseAt : null,
+  };
 };
 
 export const PayoutService = {
@@ -447,6 +567,9 @@ export const PayoutService = {
   retryFailedPayout,
   processPendingForCreator,
   sweep,
+  releaseDue,
+  releaseNow,
+  holdUntil,
   listForCreator,
   statusForOrder,
 };

@@ -3,7 +3,8 @@ import { InferSchemaType, model, Schema } from "mongoose";
 /**
  * Money owed to a creator for one approved order (exactly one payout per order — unique `orderId`).
  *
- * pending     → waiting to be sent (creator has no payout account yet, or not tried yet)
+ * pending     → waiting to be sent: still on hold (`releaseAt` in the future), creator has no payout
+ *               account yet, or not tried yet
  * processing  → a Stripe transfer request is in flight (claimed by one worker / request)
  * paid        → Stripe transfer created; money is in the creator's Stripe balance
  * failed      → last attempt failed; retried by the payout sweep until `maxAttempts`
@@ -27,6 +28,16 @@ const payoutSchema = new Schema(
     amountCents: { type: Number, required: true, min: 1 },
 
     status: { type: String, enum: PAYOUT_STATUSES, default: "pending" },
+    /**
+     * Not sent before this time (approval + PAYOUT_HOLD_DAYS). The daily release job sends what is due.
+     * Missing on payouts created before the hold existed → due immediately.
+     */
+    releaseAt: Date,
+    /** An admin sent it before the hold ended ("Release now" in the dashboard). */
+    releasedEarly: {
+      type: new Schema({ adminId: { type: Schema.Types.ObjectId, ref: "Admin" }, at: Date }, { _id: false }),
+      default: undefined,
+    },
     attempts: { type: Number, default: 0 },
     /** Incremented for an explicit admin retry so Stripe gets a fresh idempotency key. */
     retryGeneration: { type: Number, default: 0 },
@@ -43,6 +54,8 @@ const payoutSchema = new Schema(
 payoutSchema.index({ creatorId: 1, createdAt: -1 });
 // Sweep: what is due for (another) attempt.
 payoutSchema.index({ status: 1, nextAttemptAt: 1 });
+// Release job: pending payouts whose hold has ended.
+payoutSchema.index({ status: 1, releaseAt: 1 });
 // Admin transactions list.
 payoutSchema.index({ createdAt: -1 });
 

@@ -47,8 +47,11 @@ export interface CreatorPayoutRow {
   campaignTitle: string;
   amountCents: number;
   status: 'paid_out' | 'available' | 'in_escrow';
+  /** "On hold until 8 Dec 2026" while the 7-day payout hold runs, else how it is / will be paid. */
   payoutMethod: string;
   referenceCode: string;
+  /** Set while the payout is on hold: when it is sent automatically. */
+  releaseAt?: string | null;
 }
 
 export interface CreatorPayouts {

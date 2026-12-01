@@ -7,6 +7,7 @@ import { zPagination } from "../../../shared/zod";
 import { adminAuth, userAuth } from "../../middlewares/auth";
 import validateRequest from "../../middlewares/validateRequest";
 import { PERMISSION } from "../admin/admin.constant";
+import { AuditService } from "../audit/audit.service";
 import { PayoutService } from "../payout/payout.service";
 import { PaymentService } from "./payment.service";
 import { PaymentHistoryService } from "./payment.history.service";
@@ -40,7 +41,32 @@ AdminTransactionRoutes.post(
   validateRequest(z.object({ params: z.object({ payoutId: z.string().regex(/^[a-f0-9]{24}$/i) }) })),
   catchAsync(async (req: Request, res: Response) => {
     const data = await PayoutService.retryFailedPayout(req.params.payoutId);
+    await AuditService.record(req, {
+      action: "payout.retry",
+      targetType: "payout",
+      targetId: req.params.payoutId,
+      after: { status: data?.status },
+    });
     sendResponse(res, { statusCode: StatusCodes.OK, message: "Payout retry submitted", data });
+  }),
+);
+
+/** "Release now": send a payout that is still in its hold period (same permission as Retry). */
+AdminTransactionRoutes.post(
+  "/payouts/:payoutId/release",
+  adminAuth(PERMISSION.transactionsRetryPayout),
+  validateRequest(z.object({ params: z.object({ payoutId: z.string().regex(/^[a-f0-9]{24}$/i) }) })),
+  catchAsync(async (req: Request, res: Response) => {
+    const data = await PayoutService.releaseNow(req.params.payoutId, req.admin!.id);
+    await AuditService.record(req, {
+      action: "payout.release_early",
+      targetType: "payout",
+      targetId: req.params.payoutId,
+      targetCode: data.code,
+      before: { heldUntil: data.heldUntil },
+      after: { status: data.status },
+    });
+    sendResponse(res, { statusCode: StatusCodes.OK, message: data.message, data });
   }),
 );
 

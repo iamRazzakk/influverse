@@ -18,6 +18,8 @@ export const AUDIT_ACTIONS = [
   "order.force_release",
   "order.refund",
   "order.hold_release",
+  "payout.release_early",
+  "payout.retry",
   "ticket.reply",
   "ticket.update",
   "cms.update",

@@ -14,6 +14,7 @@ import { revalidateProcessor } from "./revalidate.processor";
 import {
   offerExpireProcessor,
   orderSweepProcessor,
+  payoutReleaseProcessor,
   payoutSweepProcessor,
 } from "./offer.processor";
 import { liftSuspensionProcessor } from "./user.lift-suspension.processor";
@@ -66,6 +67,7 @@ const registry: Partial<
       [JOB.offerExpire]: offerExpireProcessor,
       [JOB.orderSweep]: orderSweepProcessor,
       [JOB.payoutSweep]: payoutSweepProcessor,
+      [JOB.payoutRelease]: payoutReleaseProcessor,
     },
   },
 };
@@ -94,6 +96,13 @@ const registerSchedulers = async () => {
     "payout-sweep",
     { every: 10 * 60_000 },
     { name: JOB.payoutSweep },
+  );
+  // Creator payouts after the hold period: a cron in the client's (US) time zone, so it runs at the
+  // same local time all year (BullMQ follows daylight saving with `tz`).
+  await getQueue(QUEUES.order).upsertJobScheduler(
+    "payout-release",
+    { pattern: config.payouts.releaseCron, tz: config.payouts.releaseTz },
+    { name: JOB.payoutRelease },
   );
 };
 
