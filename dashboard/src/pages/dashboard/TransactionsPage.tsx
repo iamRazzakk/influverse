@@ -1,5 +1,7 @@
 ﻿import React, { useState } from 'react';
-import { Receipt, Euro, ArrowDownLeft, ArrowUpRight, Loader2, Download, AlertCircle, RotateCw } from 'lucide-react';
+import { Receipt, Euro, ArrowDownLeft, ArrowUpRight, Loader2, Download, AlertCircle, RotateCw, Clock, Send } from 'lucide-react';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
+import { PERMISSION, useCan } from '@/lib/permissions';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { StatCard } from '@/components/shared/StatCard';
 import { EmptyState } from '@/components/shared/EmptyState';
@@ -15,6 +17,7 @@ import {
   useGetAdminPaymentsQuery,
   useGetAdminPayoutsQuery,
   useRetryAdminPayoutMutation,
+  useReleaseAdminPayoutMutation,
   type AdminPaymentRow,
   type AdminPayoutRow,
   type TransactionStats,
@@ -330,14 +333,31 @@ const PaymentTableRow: React.FC<{ row: AdminPaymentRow }> = ({ row }) => (
 );
 
 const PayoutTableRow: React.FC<{ row: AdminPayoutRow }> = ({ row }) => {
+  // Retry and Release now both need `transactions.retry_payout`; the server checks it too.
+  const canAct = useCan(PERMISSION.transactionsRetryPayout);
   const [retryPayout, { isLoading }] = useRetryAdminPayoutMutation();
+  const [releasePayout, { isLoading: isReleasing }] = useReleaseAdminPayoutMutation();
   const [retryError, setRetryError] = useState<string | null>(null);
+  const [releaseNotice, setReleaseNotice] = useState<string | null>(null);
+  const [confirmRelease, setConfirmRelease] = useState(false);
+  const onHold = row.status === 'pending' && Boolean(row.releaseAt);
   const handleRetry = async () => {
     setRetryError(null);
     try {
       await retryPayout(row.id).unwrap();
     } catch (error) {
       setRetryError(getErrorMessage(error, 'Could not retry this payout.'));
+    }
+  };
+  const handleRelease = async () => {
+    setConfirmRelease(false);
+    setRetryError(null);
+    setReleaseNotice(null);
+    try {
+      const result = await releasePayout(row.id).unwrap();
+      setReleaseNotice(result.message);
+    } catch (error) {
+      setRetryError(getErrorMessage(error, 'Could not release this payout.'));
     }
   };
 
@@ -357,9 +377,16 @@ const PayoutTableRow: React.FC<{ row: AdminPayoutRow }> = ({ row }) => {
     </TableCell>
     <TableCell className="text-right tabular-nums font-extrabold">{formatCents(row.amountCents)}</TableCell>
     <TableCell className="max-w-[240px]">
-      <Badge variant={PAYOUT_STATUS_VARIANT[row.status]} size="sm" dot>
-        {row.status}
+      <Badge variant={onHold ? 'warning' : PAYOUT_STATUS_VARIANT[row.status]} size="sm" dot>
+        {onHold ? 'on hold' : row.status}
       </Badge>
+      {onHold && (
+        <div className="mt-1 flex items-center gap-1 text-[11px] text-neutral-600 font-semibold" title={formatDateTime(row.releaseAt!)}>
+          <Clock className="w-3 h-3 shrink-0" />
+          Sent automatically {formatDate(row.releaseAt!)}
+        </div>
+      )}
+      {row.releasedEarly && <div className="mt-1 text-[11px] text-neutral-500 font-semibold">Released early by an admin</div>}
       {/* Stripe's failure reason, so support can explain a missing payout to the creator. */}
       {row.status === 'failed' && row.failureMessage && (
         <div className="mt-1 flex items-start gap-1 text-[11px] text-rose-700 font-semibold">
@@ -370,14 +397,32 @@ const PayoutTableRow: React.FC<{ row: AdminPayoutRow }> = ({ row }) => {
     </TableCell>
     <TableCell className="text-xs font-mono text-neutral-600">
       {row.stripeTransferId ?? '—'}
-      {row.status === 'failed' && (
+      {onHold && canAct && (
+        <div className="mt-2">
+          <Button size="sm" variant="outline" leftIcon={<Send className="w-3 h-3" />} isLoading={isReleasing} onClick={() => setConfirmRelease(true)}>
+            Release now
+          </Button>
+        </div>
+      )}
+      {releaseNotice && <div className="mt-1 max-w-48 whitespace-normal text-[11px] text-emerald-700 font-semibold">{releaseNotice}</div>}
+      <ConfirmDialog
+        isOpen={confirmRelease}
+        onClose={() => setConfirmRelease(false)}
+        onConfirm={handleRelease}
+        title="Release payout now?"
+        description={`${formatCents(row.amountCents)} for ${row.orderCode} is on hold until ${row.releaseAt ? formatDate(row.releaseAt) : 'its release date'}. Releasing sends it to the creator's Stripe account now. This can't be undone.`}
+        confirmLabel="Release now"
+        variant="warning"
+        isLoading={isReleasing}
+      />
+      {row.status === 'failed' && canAct && (
         <div className="mt-2">
           <Button size="sm" variant="outline" leftIcon={<RotateCw className="w-3 h-3" />} isLoading={isLoading} onClick={handleRetry}>
             Retry payout
           </Button>
-          {retryError && <div className="mt-1 max-w-48 whitespace-normal text-[11px] text-rose-700">{retryError}</div>}
         </div>
       )}
+      {retryError && <div className="mt-1 max-w-48 whitespace-normal text-[11px] text-rose-700">{retryError}</div>}
     </TableCell>
     <TableCell className="text-neutral-600 text-sm font-semibold whitespace-nowrap">
       {formatDate(row.paidAt ?? row.createdAt)}

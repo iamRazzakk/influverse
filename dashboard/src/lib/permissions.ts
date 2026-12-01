@@ -108,7 +108,7 @@ export const PERMISSION_GROUPS: {
     page: { key: PERMISSION.transactionsView, label: 'See transactions' },
     actions: [
       { key: PERMISSION.transactionsExport, label: 'Export CSV' },
-      { key: PERMISSION.transactionsRetryPayout, label: 'Retry failed payouts' },
+      { key: PERMISSION.transactionsRetryPayout, label: 'Retry failed payouts & release held payouts early' },
     ],
   },
   {

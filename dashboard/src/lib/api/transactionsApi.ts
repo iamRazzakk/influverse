@@ -54,6 +54,10 @@ export interface AdminPayoutRow {
   failureMessage: string | null;
   paidAt: string | null;
   createdAt: string;
+  /** Still on hold until this time (7 days after approval); null once due or paid. */
+  releaseAt?: string | null;
+  /** An admin sent it before the hold ended. */
+  releasedEarly?: boolean;
 }
 
 export interface TransactionListParams {
@@ -87,6 +91,15 @@ export const transactionsApi = baseApi.injectEndpoints({
         unwrapListWithStats(r, EMPTY_TRANSACTION_STATS),
       providesTags: ['Transactions'],
     }),
+    /** "Release now": send a payout that is still on hold. */
+    releaseAdminPayout: build.mutation<{ status: AdminPayoutRow['status']; message: string }, string>({
+      query: (payoutId) => ({ url: `/admin/transactions/payouts/${payoutId}/release`, method: 'POST' }),
+      transformResponse: (r: ApiEnvelope<{ status: AdminPayoutRow['status'] }> & { message?: string }) => ({
+        status: r.data.status,
+        message: r.message ?? 'Payout released',
+      }),
+      invalidatesTags: ['Transactions'],
+    }),
     retryAdminPayout: build.mutation<{ status: AdminPayoutRow['status']; attempts: number; failureMessage?: string }, string>({
       query: (payoutId) => ({ url: `/admin/transactions/payouts/${payoutId}/retry`, method: 'POST' }),
       transformResponse: (r: ApiEnvelope<{ status: AdminPayoutRow['status']; attempts: number; failureMessage?: string }>) => r.data,
@@ -95,4 +108,9 @@ export const transactionsApi = baseApi.injectEndpoints({
   }),
 });
 
-export const { useGetAdminPaymentsQuery, useGetAdminPayoutsQuery, useRetryAdminPayoutMutation } = transactionsApi;
+export const {
+  useGetAdminPaymentsQuery,
+  useGetAdminPayoutsQuery,
+  useRetryAdminPayoutMutation,
+  useReleaseAdminPayoutMutation,
+} = transactionsApi;

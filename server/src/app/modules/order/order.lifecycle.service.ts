@@ -1,6 +1,7 @@
 import { StatusCodes } from "http-status-codes";
 import { UserStatsService } from "../user/userStats.service";
 import { ClientSession, Types } from "mongoose";
+import config from "../../../config";
 import ApiError from "../../../errors/ApiErrors";
 import { withTransaction } from "../../../shared/db";
 import { errorLogger, logger } from "../../../shared/logger";
@@ -197,14 +198,21 @@ const approveInternal = async (
   const result = options.session ? await run(options.session) : await withTransaction(run);
   if (!result) return null;
 
+  // No transfer here: the payout is on hold (PAYOUT_HOLD_DAYS) and the daily release job sends it.
+  // `sendPayout` only goes through right away when the hold is 0 days.
   void PayoutService.sendPayout(result.payoutId);
   const { order } = result;
+  const payoutDate = PayoutService.holdUntil(order.approvedAt ? new Date(order.approvedAt) : new Date());
+  const holdNote =
+    config.payouts.holdDays > 0
+      ? ` It is paid out to your Stripe account after a ${config.payouts.holdDays}-day hold (from ${payoutDate.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: config.payouts.releaseTz })}).`
+      : "";
   void NotificationService.notifyUser(
     String(order.creatorId),
     {
       type: "payment_released",
       title: options.auto ? "Order auto-approved — payment released" : "Deliverables approved — payment released",
-      body: `${money(order.priceCents)} for ${order.title} is released from escrow.`,
+      body: `${money(order.priceCents)} for ${order.title} is released from escrow.${holdNote}`,
       link: `/creator/orders/${orderId}`,
       data: { orderId },
     },

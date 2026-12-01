@@ -13,6 +13,8 @@ export const JOB = {
   offerExpire: "offer-expire",
   /** Auto-approves submitted orders past their review window and auto-completes old approved orders. */
   orderSweep: "order-sweep",
-  /** Retries failed creator payouts and sends pending ones whose payout account is ready. */
+  /** Retries failed creator payouts and recovers stuck ones (never sends a held payout). */
   payoutSweep: "payout-sweep",
+  /** Daily (US time zone): sends creator payouts whose hold period is over. */
+  payoutRelease: "payout-release",
 } as const;
