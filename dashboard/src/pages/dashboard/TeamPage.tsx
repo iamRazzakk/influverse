@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { useAppSelector } from '@/store/hooks';
-import { AdminRole, AdminUser } from '@/types/admin.types';
+import { AdminRole, AdminUser, Permission } from '@/types/admin.types';
+import { permissionsOf, ROLE_DEFAULT_PERMISSIONS } from '@/lib/permissions';
+import { PermissionPicker } from './components/PermissionPicker';
 import {
   useGetTeamQuery,
   useInviteTeamMemberMutation,
@@ -22,6 +24,9 @@ import { Modal } from '@/components/ui/Modal';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { UserPlus, Trash2, Search, ChevronDown, Edit2, ShieldAlert, Loader2, Mail } from 'lucide-react';
 import { formatDate } from '@/lib/utils';
+
+/** Same permissions, any order. */
+const samePermissions = (a: Permission[], b: Permission[]) => a.length === b.length && a.every((p) => b.includes(p));
 
 /** Red error line shown inside modals / above the table. */
 const ErrorLine: React.FC<{ text: string }> = ({ text }) => (
@@ -61,6 +66,7 @@ export const TeamPage: React.FC = () => {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<AdminRole>('admin');
+  const [invitePermissions, setInvitePermissions] = useState<Permission[]>(ROLE_DEFAULT_PERMISSIONS.admin);
   const [inviteError, setInviteError] = useState('');
 
   // Edit Admin & Replace Email State (Super Admin Only)
@@ -68,12 +74,19 @@ export const TeamPage: React.FC = () => {
   const [editName, setEditName] = useState('');
   const [editEmail, setEditEmail] = useState('');
   const [editRole, setEditRole] = useState<AdminRole>('admin');
+  const [editPermissions, setEditPermissions] = useState<Permission[]>([]);
+  /** "Use role defaults" was picked → send `permissions: null` (access then follows the role). */
+  const [editUseDefaults, setEditUseDefaults] = useState(false);
   const [editError, setEditError] = useState('');
 
   const filteredMembers = members.filter((m) => {
     const query = searchQuery.toLowerCase().trim();
     if (!query) return true;
-    return m.name.toLowerCase().includes(query) || m.email.toLowerCase().includes(query);
+    return (
+      m.name.toLowerCase().includes(query) ||
+      m.email.toLowerCase().includes(query) ||
+      (m.code ?? '').toLowerCase().includes(query)
+    );
   });
 
   /** Runs a row action and shows the server message on failure. */
@@ -97,9 +110,13 @@ export const TeamPage: React.FC = () => {
     setInviteError('');
     try {
       // The server emails an invite link; the new admin sets their password on /accept-invite.
-      await inviteMember({ name: name.trim(), email: email.trim(), role }).unwrap();
+      // Only a hand-picked list is sent; without it the server uses the role's defaults.
+      const custom = role !== 'super_admin' && !samePermissions(invitePermissions, ROLE_DEFAULT_PERMISSIONS[role]);
+      await inviteMember({ name: name.trim(), email: email.trim(), role, ...(custom && { permissions: invitePermissions }) }).unwrap();
       setName('');
       setEmail('');
+      setRole('admin');
+      setInvitePermissions(ROLE_DEFAULT_PERMISSIONS.admin);
       setIsInviteModalOpen(false);
       setActionNotice(`Invitation sent to ${email.trim()}.`);
     } catch (err) {
@@ -112,17 +129,34 @@ export const TeamPage: React.FC = () => {
     setEditName(member.name);
     setEditEmail(member.email);
     setEditRole(member.role);
+    setEditPermissions(permissionsOf(member));
+    setEditUseDefaults(member.role !== 'super_admin' && !member.customPermissions);
     setEditError('');
+  };
+
+  /** Picking another role starts from that role's default pages (they can be changed after). */
+  const changeEditRole = (next: AdminRole) => {
+    setEditRole(next);
+    if (next !== 'super_admin') setEditPermissions(ROLE_DEFAULT_PERMISSIONS[next]);
+    setEditUseDefaults(next !== 'super_admin');
   };
 
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!memberToEdit || !editName.trim() || !editEmail.trim()) return;
     // Send only what changed (the server rejects an empty update).
-    const changes: { name?: string; email?: string; role?: AdminRole } = {};
+    const changes: { name?: string; email?: string; role?: AdminRole; permissions?: Permission[] | null } = {};
     if (editName.trim() !== memberToEdit.name) changes.name = editName.trim();
     if (editEmail.trim() !== memberToEdit.email) changes.email = editEmail.trim();
     if (editRole !== memberToEdit.role) changes.role = editRole;
+    if (editRole !== 'super_admin') {
+      if (editUseDefaults) {
+        // Back to (or staying on) the role's defaults.
+        if (memberToEdit.customPermissions) changes.permissions = null;
+      } else if (!memberToEdit.customPermissions || !samePermissions(editPermissions, permissionsOf(memberToEdit))) {
+        changes.permissions = editPermissions;
+      }
+    }
     if (!Object.keys(changes).length) {
       setMemberToEdit(null);
       return;
@@ -172,7 +206,7 @@ export const TeamPage: React.FC = () => {
           <Search className="w-4 h-4 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
-            placeholder="Search by name or email..."
+            placeholder="Search by name, email or code (ADM-...)"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full h-10 pl-9 pr-3 text-sm bg-neutral-50 border border-neutral-200 rounded-lg outline-none focus:ring-2 focus:ring-brand-pink/20 text-neutral-900 font-medium"
@@ -221,8 +255,12 @@ export const TeamPage: React.FC = () => {
                 <TableCell className="py-4">
                   <div className="flex items-center gap-3">
                     <Avatar src={member.avatar} name={member.name} size="md" />
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-extrabold text-neutral-950 text-sm">{member.name}</span>
+                      {/* Names can repeat; the code is unique. */}
+                      {member.code && (
+                        <span className="text-[11px] font-mono font-semibold text-neutral-500">{member.code}</span>
+                      )}
                       {member.id === currentUser?.id && (
                         <span className="text-xs bg-neutral-100 text-neutral-800 px-2 py-0.5 rounded-md font-bold">
                           You
@@ -264,6 +302,14 @@ export const TeamPage: React.FC = () => {
                       ? 'Moderator'
                       : 'Admin'}
                   </Badge>
+                  {member.customPermissions && (
+                    <span
+                      className="ml-1.5 text-[11px] bg-sky-50 text-sky-700 px-2 py-0.5 rounded-md font-bold"
+                      title={`${member.permissions?.length ?? 0} permission(s) picked by a super admin`}
+                    >
+                      Custom access
+                    </span>
+                  )}
                 </TableCell>
 
                 <TableCell className="py-4">
@@ -388,7 +434,11 @@ export const TeamPage: React.FC = () => {
               <div className="relative">
                 <select
                   value={role}
-                  onChange={(e) => setRole(e.target.value as AdminRole)}
+                  onChange={(e) => {
+                    const next = e.target.value as AdminRole;
+                    setRole(next);
+                    if (next !== 'super_admin') setInvitePermissions(ROLE_DEFAULT_PERMISSIONS[next]);
+                  }}
                   className="w-full h-10 pl-3 pr-8 text-xs bg-white border border-neutral-200 rounded-lg outline-none focus:border-brand-pink appearance-none cursor-pointer text-neutral-800 font-semibold"
                 >
                   <option value="admin">Admin</option>
@@ -397,6 +447,23 @@ export const TeamPage: React.FC = () => {
                 <ChevronDown className="w-3.5 h-3.5 text-neutral-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
             </div>
+
+            <PermissionPicker
+              role={role}
+              value={invitePermissions}
+              onChange={setInvitePermissions}
+              headerAction={
+                role !== 'super_admin' && (
+                  <button
+                    type="button"
+                    className="text-[11px] font-bold text-neutral-500 hover:text-neutral-900"
+                    onClick={() => setInvitePermissions(ROLE_DEFAULT_PERMISSIONS[role as Exclude<AdminRole, 'super_admin'>])}
+                  >
+                    Use role defaults
+                  </button>
+                )
+              }
+            />
           </form>
         </Modal>
       )}
@@ -407,7 +474,7 @@ export const TeamPage: React.FC = () => {
           isOpen={true}
           onClose={() => setMemberToEdit(null)}
           title="Edit Administrator"
-          description="Update administrative credentials, assigned role, and login email."
+          description="Update name, login email, role and which dashboard pages this admin can use."
           maxWidth="md"
           footer={
             <>
@@ -456,7 +523,7 @@ export const TeamPage: React.FC = () => {
               <div className="relative">
                 <select
                   value={editRole}
-                  onChange={(e) => setEditRole(e.target.value as AdminRole)}
+                  onChange={(e) => changeEditRole(e.target.value as AdminRole)}
                   className="w-full h-10 pl-3 pr-8 text-xs bg-white border border-neutral-200 rounded-lg outline-none focus:border-brand-pink appearance-none cursor-pointer text-neutral-800 font-semibold"
                 >
                   <option value="admin">Admin</option>
@@ -466,6 +533,29 @@ export const TeamPage: React.FC = () => {
                 <ChevronDown className="w-3.5 h-3.5 text-neutral-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
             </div>
+
+            <PermissionPicker
+              role={editRole}
+              value={editPermissions}
+              onChange={(next) => {
+                setEditPermissions(next);
+                setEditUseDefaults(false);
+              }}
+              headerAction={
+                editRole !== 'super_admin' && (
+                  <button
+                    type="button"
+                    className="text-[11px] font-bold text-neutral-500 hover:text-neutral-900"
+                    onClick={() => {
+                      setEditPermissions(ROLE_DEFAULT_PERMISSIONS[editRole as Exclude<AdminRole, 'super_admin'>]);
+                      setEditUseDefaults(true);
+                    }}
+                  >
+                    Use role defaults
+                  </button>
+                )
+              }
+            />
           </form>
         </Modal>
       )}

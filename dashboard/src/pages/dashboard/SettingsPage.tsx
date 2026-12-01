@@ -5,6 +5,7 @@ import { useUploadFile } from '@/lib/api/uploadApi';
 import { useGetAuditLogsQuery } from '@/lib/api/teamApi';
 import { getErrorMessage } from '@/lib/api/baseApi';
 import { timeAgo } from '@/lib/utils';
+import { adminLabel, can, PERMISSION } from '@/lib/permissions';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
@@ -53,7 +54,7 @@ const AuditLogList: React.FC = () => {
                 <Badge variant="neutral" size="sm">
                   {log.action}
                 </Badge>
-                <span className="text-xs font-bold text-neutral-900">{log.adminSnapshot?.name || 'Admin'}</span>
+                <span className="text-xs font-bold text-neutral-900">{adminLabel(log.adminSnapshot)}</span>
                 <span className="text-[11px] text-neutral-500">
                   on {log.targetType}
                   {log.targetCode ? ` ${log.targetCode}` : ''}
@@ -89,7 +90,8 @@ const AuditLogList: React.FC = () => {
 
 export const SettingsPage: React.FC = () => {
   const currentUser = useAppSelector((state) => state.auth.currentUser);
-  const isSuperAdmin = currentUser?.role === 'super_admin';
+  // Admin activity log needs `settings.manage` (super admins, or anyone a super admin gave it to).
+  const canSeeActivity = can(currentUser, PERMISSION.settingsManage);
   const [updateMe, { isLoading: isSavingProfile }] = useUpdateMeMutation();
   const [changePassword, { isLoading: isChangingPassword }] = useChangePasswordMutation();
   const uploadFile = useUploadFile();
@@ -216,7 +218,7 @@ export const SettingsPage: React.FC = () => {
           <span>Security</span>
         </button>
 
-        {isSuperAdmin && (
+        {canSeeActivity && (
           <button
             type="button"
             onClick={() => setActiveTab('activity')}
@@ -424,7 +426,7 @@ export const SettingsPage: React.FC = () => {
       )}
 
       {/* TAB 3: AUDIT LOG (super admin) */}
-      {activeTab === 'activity' && isSuperAdmin && (
+      {activeTab === 'activity' && canSeeActivity && (
         <Card className="p-6">
           <div className="pb-3 border-b border-neutral-100 mb-5">
             <h3 className="text-sm font-extrabold text-neutral-900">Admin Activity</h3>

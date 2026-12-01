@@ -37,4 +37,10 @@ export const socketEmit = {
 
   toConversation: (conversationId: string, event: string, payload: unknown) =>
     getEmitter().to(rooms.conversation(conversationId)).emit(event, payload),
+
+  /**
+   * Drops an admin's open sockets (every api instance). Their dashboard reconnects and joins only
+   * the rooms its new permissions allow — used after an access change.
+   */
+  disconnectAdmin: (adminId: string) => getEmitter().in(rooms.admin(adminId)).disconnectSockets(),
 };

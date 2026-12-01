@@ -92,7 +92,11 @@ export const userAuth =
     }
   };
 
-/** Dashboard admin. Permissions are resolved server-side from the role (not stored in the token). */
+/**
+ * Dashboard admin. Permissions are resolved server-side on every request from the admin's role and
+ * the custom list a super admin picked (never from the token), so access changes apply immediately.
+ * Hiding a page in the dashboard is only cosmetic — this check is what actually protects the data.
+ */
 export const adminAuth =
   (...permissions: Permission[]) =>
   async (req: Request, _res: Response, next: NextFunction) => {
@@ -100,9 +104,19 @@ export const adminAuth =
       const { claims, state } = await authenticate("admin", req);
       if (state.status !== ADMIN_STATUS.active) throw new ApiError(StatusCodes.FORBIDDEN, "Admin account is not active");
       const role = state.role as AdminRole;
-      const missing = permissions.find((p) => !hasPermission(role, p));
+      const custom = state.permissions ?? null;
+      const missing = permissions.find((p) => !hasPermission(role, p, custom));
       if (missing) throw new ApiError(StatusCodes.FORBIDDEN, `Missing permission: ${missing}`);
-      req.admin = { kind: "admin", id: claims.sub, role, sid: claims.sid, email: state.email, name: state.name };
+      req.admin = {
+        kind: "admin",
+        id: claims.sub,
+        role,
+        sid: claims.sid,
+        email: state.email,
+        name: state.name,
+        code: state.code,
+        permissions: custom,
+      };
       next();
     } catch (error) {
       next(error);

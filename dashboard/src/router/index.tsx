@@ -1,7 +1,7 @@
 import React from 'react';
 import { createBrowserRouter } from 'react-router-dom';
 import { ROUTES } from '@/constants/routes';
-import { GuestRoute, PrivateRoute } from './PrivateRoute';
+import { GuestRoute, PrivateRoute, RequirePermission } from './PrivateRoute';
 import { DashboardLayout } from '@/components/layout/DashboardLayout';
 import { AuthLayout } from '@/components/layout/AuthLayout';
 
@@ -47,35 +47,67 @@ export const router = createBrowserRouter([
         children: [
           {
             path: ROUTES.DASHBOARD.OVERVIEW,
-            element: <DashboardPage />,
+            element: (
+              <RequirePermission path={ROUTES.DASHBOARD.OVERVIEW}>
+                <DashboardPage />
+              </RequirePermission>
+            ),
           },
           {
             path: ROUTES.DASHBOARD.USERS,
-            element: <UsersPage />,
+            element: (
+              <RequirePermission path={ROUTES.DASHBOARD.USERS}>
+                <UsersPage />
+              </RequirePermission>
+            ),
           },
           {
             path: ROUTES.DASHBOARD.VERIFICATION,
-            element: <VerificationPage />,
+            element: (
+              <RequirePermission path={ROUTES.DASHBOARD.VERIFICATION}>
+                <VerificationPage />
+              </RequirePermission>
+            ),
           },
           {
             path: ROUTES.DASHBOARD.ORDERS,
-            element: <OrdersPage />,
+            element: (
+              <RequirePermission path={ROUTES.DASHBOARD.ORDERS}>
+                <OrdersPage />
+              </RequirePermission>
+            ),
           },
           {
             path: ROUTES.DASHBOARD.TRANSACTIONS,
-            element: <TransactionsPage />,
+            element: (
+              <RequirePermission path={ROUTES.DASHBOARD.TRANSACTIONS}>
+                <TransactionsPage />
+              </RequirePermission>
+            ),
           },
           {
             path: ROUTES.DASHBOARD.TICKETS,
-            element: <TicketsPage />,
+            element: (
+              <RequirePermission path={ROUTES.DASHBOARD.TICKETS}>
+                <TicketsPage />
+              </RequirePermission>
+            ),
           },
           {
             path: ROUTES.DASHBOARD.CMS,
-            element: <CmsPage />,
+            element: (
+              <RequirePermission path={ROUTES.DASHBOARD.CMS}>
+                <CmsPage />
+              </RequirePermission>
+            ),
           },
           {
             path: ROUTES.DASHBOARD.TEAM,
-            element: <TeamPage />,
+            element: (
+              <RequirePermission path={ROUTES.DASHBOARD.TEAM}>
+                <TeamPage />
+              </RequirePermission>
+            ),
           },
           {
             path: ROUTES.DASHBOARD.SETTINGS,

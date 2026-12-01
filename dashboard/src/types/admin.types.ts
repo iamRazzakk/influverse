@@ -1,13 +1,39 @@
 export type AdminRole = 'super_admin' | 'admin' | 'moderator';
 
+/** Server PERMISSION values (server/src/app/modules/admin/admin.constant.ts). */
+export type Permission =
+  | 'dashboard.view'
+  | 'users.view'
+  | 'users.suspend'
+  | 'verification.manage'
+  | 'tickets.manage'
+  | 'orders.view'
+  | 'orders.nudge'
+  | 'orders.force_release'
+  | 'orders.extend'
+  | 'orders.escalate'
+  | 'disputes.arbitrate'
+  | 'transactions.view'
+  | 'transactions.export'
+  | 'transactions.retry_payout'
+  | 'cms.manage'
+  | 'creators.approve'
+  | 'settings.manage'
+  | 'team.manage';
+
 /** Matches `toAdminDto` in server/src/app/modules/admin/admin.dto.ts */
 export interface AdminUser {
   id: string;
+  /** Unique, human-readable (ADM-10001). Shown next to the name: admins can share a name. */
   code?: string;
   name: string;
   email: string;
   avatar: string | null;
   role: AdminRole;
+  /** Effective access (role defaults or the custom list a super admin picked). */
+  permissions?: Permission[];
+  /** True when a super admin picked the access by hand. */
+  customPermissions?: boolean;
   status: 'invited' | 'active' | 'suspended';
   twoFactorEnabled?: boolean;
   /** ISO date of the last login, null if never logged in */
@@ -395,7 +421,7 @@ export interface SiteSettings {
 export interface AuditLogEntry {
   id: string;
   adminId: string;
-  adminSnapshot?: { name?: string; email?: string; role?: string };
+  adminSnapshot?: { name?: string; email?: string; role?: string; code?: string };
   action: string;
   targetType: string;
   targetId?: string;

@@ -67,8 +67,10 @@ const notifyUser = async (userId: string, payload: Payload, opts: { email?: Emai
 /** All active admins (only those with the permission, if given) — one row per admin */
 const notifyAdmins = async (payload: Payload, opts: { permission?: Permission } = {}) => {
   try {
-    const admins = await Admin.find({ status: ADMIN_STATUS.active, deletedAt: null }).select("_id role").lean();
-    const targets = opts.permission ? admins.filter((a) => hasPermission(a.role, opts.permission!)) : admins;
+    const admins = await Admin.find({ status: ADMIN_STATUS.active, deletedAt: null }).select("_id role permissions").lean();
+    const targets = opts.permission
+      ? admins.filter((a) => hasPermission(a.role, opts.permission!, Array.isArray(a.permissions) ? a.permissions : null))
+      : admins;
     if (!targets.length) return;
 
     const docs = await Notification.insertMany(

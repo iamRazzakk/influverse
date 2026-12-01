@@ -1,9 +1,18 @@
 import { z } from "zod";
 import { zEmail, zName, zObjectId, zPagination, zPassword, zUrl } from "../../../shared/zod";
 import { AUDIT_ACTIONS } from "../audit/audit.model";
-import { ADMIN_ROLES } from "./admin.constant";
+import { ADMIN_ROLES, GRANTABLE_PERMISSIONS } from "./admin.constant";
 
 const zAdminRole = z.enum(ADMIN_ROLES as [string, ...string[]]);
+/**
+ * Page / action access for an admin or moderator. Only grantable permissions are accepted
+ * (`team.manage` is refused). `null` = go back to the role's defaults. Duplicates are removed.
+ */
+const zPermissions = z
+  .array(z.enum(GRANTABLE_PERMISSIONS as [string, ...string[]]))
+  .max(GRANTABLE_PERMISSIONS.length * 2)
+  .transform((list) => [...new Set(list)])
+  .nullable();
 const zLinkToken = z.string().trim().min(20).max(200);
 
 export const AdminValidation = {
@@ -33,11 +42,18 @@ export const AdminValidation = {
       q: z.string().trim().max(100).optional(),
     }),
   }),
-  teamInvite: z.object({ body: z.object({ name: zName, email: zEmail, role: zAdminRole }).strict() }),
+  teamInvite: z.object({
+    body: z.object({ name: zName, email: zEmail, role: zAdminRole, permissions: zPermissions.optional() }).strict(),
+  }),
   teamUpdate: z.object({
     params: z.object({ id: zObjectId }),
     body: z
-      .object({ name: zName.optional(), email: zEmail.optional(), role: zAdminRole.optional() })
+      .object({
+        name: zName.optional(),
+        email: zEmail.optional(),
+        role: zAdminRole.optional(),
+        permissions: zPermissions.optional(),
+      })
       .strict()
       .refine((v) => Object.keys(v).length > 0, "Nothing to update"),
   }),

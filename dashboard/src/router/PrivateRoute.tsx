@@ -3,6 +3,7 @@ import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { useAppSelector } from '@/store/hooks';
 import { ROUTES } from '@/constants/routes';
+import { can, firstAllowedPath, PAGE_PERMISSION } from '@/lib/permissions';
 
 export const PrivateRoute: React.FC = () => {
   const status = useAppSelector((state) => state.auth.status);
@@ -27,6 +28,19 @@ export const PrivateRoute: React.FC = () => {
 /** Login / forgot-password pages: an already logged-in admin goes straight to the dashboard. */
 export const GuestRoute: React.FC = () => {
   const status = useAppSelector((state) => state.auth.status);
-  if (status === 'authenticated') return <Navigate to={ROUTES.DASHBOARD.OVERVIEW} replace />;
+  const admin = useAppSelector((state) => state.auth.currentUser);
+  if (status === 'authenticated') return <Navigate to={firstAllowedPath(admin)} replace />;
   return <Outlet />;
+};
+
+/**
+ * A page this admin was not given (typed URL, old bookmark) → their first allowed page.
+ * Only cosmetic: the server refuses the page's API calls anyway.
+ */
+export const RequirePermission: React.FC<{ path: string; children: React.ReactElement }> = ({ path, children }) => {
+  const admin = useAppSelector((state) => state.auth.currentUser);
+  const permission = PAGE_PERMISSION[path] ?? null;
+  if (can(admin, permission)) return children;
+  const fallback = firstAllowedPath(admin);
+  return fallback === path ? <Navigate to={ROUTES.DASHBOARD.SETTINGS} replace /> : <Navigate to={fallback} replace />;
 };

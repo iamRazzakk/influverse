@@ -8,10 +8,11 @@ import { createRedisConnection } from "../config/redis.config";
 import { jwtHelpers } from "../shared/jwt";
 import { SessionService } from "../app/modules/auth/session.service";
 import { SubjectType } from "../app/modules/auth/auth.constant";
+import { AdminRole, hasPermission, PERMISSION } from "../app/modules/admin/admin.constant";
 import { logger } from "../shared/logger";
 import { rooms } from "./rooms";
 
-export type SocketPrincipal = { kind: "user" | "admin"; id: string; role: string };
+export type SocketPrincipal = { kind: "user" | "admin"; id: string; role: string; supportDesk?: boolean };
 
 let io: Server | null = null;
 let pubClient: Redis | null = null;
@@ -52,7 +53,16 @@ const authenticate = async (socket: Socket, next: (err?: Error) => void) => {
       return next(new Error("UNAUTHORIZED"));
     }
 
-    socket.data.principal = { kind, id: claims.sub, role: state.role } satisfies SocketPrincipal;
+    socket.data.principal = {
+      kind,
+      id: claims.sub,
+      role: state.role,
+      // The shared `admins` room carries support-desk traffic (user chats + tickets): only admins who
+      // may handle tickets join it. Checked at connect; a changed permission applies on the next connect.
+      ...(kind === "admin" && {
+        supportDesk: hasPermission(state.role as AdminRole, PERMISSION.ticketsManage, state.permissions ?? null),
+      }),
+    } satisfies SocketPrincipal;
     next();
   } catch {
     next(new Error("UNAUTHORIZED"));
@@ -65,7 +75,7 @@ const onConnection = (socket: Socket) => {
   if (principal.kind === "user") {
     socket.join(rooms.user(principal.id));
   } else {
-    socket.join([rooms.admin(principal.id), rooms.admins]);
+    socket.join(principal.supportDesk ? [rooms.admin(principal.id), rooms.admins] : rooms.admin(principal.id));
   }
 
   // Chat (modules/conversation) pushes `message:new`, `conversation:read` and `chat:unread` to the

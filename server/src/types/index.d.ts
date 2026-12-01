@@ -17,6 +17,10 @@ export type AuthAdmin = {
   sid: string;
   email: string;
   name: string;
+  /** Unique, human-readable (ADM-10001): tells apart admins with the same name. */
+  code?: string;
+  /** Custom permission list (null = role defaults). Resolve with `hasPermission(role, p, permissions)`. */
+  permissions: string[] | null;
 };
 
 declare global {

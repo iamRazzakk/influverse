@@ -1,5 +1,5 @@
 import { HydratedDocument, InferSchemaType, model, Schema } from "mongoose";
-import { ADMIN_ROLE, ADMIN_ROLES, ADMIN_STATUS } from "./admin.constant";
+import { ADMIN_ROLE, ADMIN_ROLES, ADMIN_STATUS, GRANTABLE_PERMISSIONS } from "./admin.constant";
 
 /** docs/03-data-models.md §1.2 — dashboard user, separate from `users` */
 const adminSchema = new Schema(
@@ -10,6 +10,11 @@ const adminSchema = new Schema(
     name: { type: String, required: true, trim: true, maxlength: 100 },
     avatar: String,
     role: { type: String, enum: ADMIN_ROLES, default: ADMIN_ROLE.moderator, required: true },
+    /**
+     * Page / action access picked by a super admin. Absent = the role's defaults (ROLE_PERMISSIONS).
+     * `default: undefined` keeps "not set" different from "set to nothing" (an empty list = no access).
+     */
+    permissions: { type: [{ type: String, enum: GRANTABLE_PERMISSIONS }], default: undefined },
     status: { type: String, enum: Object.values(ADMIN_STATUS), default: ADMIN_STATUS.invited, required: true },
     twoFactorEnabled: { type: Boolean, default: false },
     invitedBy: { type: Schema.Types.ObjectId, ref: "Admin" },

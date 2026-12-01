@@ -35,7 +35,8 @@ const auditLogSchema = new Schema(
   {
     adminId: { type: Schema.Types.ObjectId, ref: "Admin", required: true },
     /** Copy of the admin at the time of the action — survives later renames / deletion. */
-    adminSnapshot: { name: String, email: String, role: String },
+    // `code` (ADM-10001) tells apart admins who share a name.
+    adminSnapshot: { name: String, email: String, role: String, code: String },
     action: { type: String, enum: AUDIT_ACTIONS, required: true },
     targetType: { type: String, required: true },
     targetId: { type: Schema.Types.ObjectId },

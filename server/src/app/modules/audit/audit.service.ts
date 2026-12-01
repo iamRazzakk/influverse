@@ -27,7 +27,7 @@ const record = async (req: Request, entry: AuditEntry) => {
   try {
     await AuditLog.create({
       adminId: admin.id,
-      adminSnapshot: { name: admin.name, email: admin.email, role: admin.role },
+      adminSnapshot: { name: admin.name, email: admin.email, role: admin.role, code: admin.code },
       ...entry,
       ip: req.ip,
       userAgent: req.get("user-agent")?.slice(0, 300),

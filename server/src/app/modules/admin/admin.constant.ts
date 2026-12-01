@@ -62,5 +62,32 @@ export const ROLE_PERMISSIONS: Record<AdminRole, ReadonlySet<Permission>> = {
   super_admin: new Set(Object.values(PERMISSION)),
 };
 
-export const hasPermission = (role: AdminRole, permission: Permission) =>
-  ROLE_PERMISSIONS[role]?.has(permission) ?? false;
+/**
+ * What a super admin may hand out to an admin / moderator one by one (Team page checkboxes).
+ * `team.manage` is never grantable: only super admins manage the team, so nobody can promote
+ * themselves or create new admins through a custom permission set.
+ */
+export const GRANTABLE_PERMISSIONS: readonly Permission[] = Object.values(PERMISSION).filter(
+  (p) => p !== PERMISSION.teamManage,
+);
+const GRANTABLE = new Set<string>(GRANTABLE_PERMISSIONS);
+
+/**
+ * The permissions an admin really has. Stored per admin (not in the token), so a change applies on
+ * the next request.
+ * - super admin → everything (a custom list is ignored)
+ * - custom list set by a super admin → exactly that list (unknown / non-grantable entries dropped)
+ * - no custom list → the role's defaults
+ */
+export const effectivePermissions = (role: AdminRole, custom?: readonly string[] | null): Permission[] => {
+  if (role === ADMIN_ROLE.superAdmin) return Object.values(PERMISSION);
+  if (Array.isArray(custom)) return GRANTABLE_PERMISSIONS.filter((p) => custom.includes(p));
+  return [...(ROLE_PERMISSIONS[role] ?? [])];
+};
+
+export const hasPermission = (role: AdminRole, permission: Permission, custom?: readonly string[] | null) =>
+  role === ADMIN_ROLE.superAdmin
+    ? true
+    : Array.isArray(custom)
+      ? GRANTABLE.has(permission) && custom.includes(permission)
+      : (ROLE_PERMISSIONS[role]?.has(permission) ?? false);

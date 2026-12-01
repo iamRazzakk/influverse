@@ -225,15 +225,37 @@ const listActive = (kind: SubjectType, subjectId: string) =>
 // Must be invalidated whenever role, status or tokenVersion changes.
 // ---------------------------------------------------------------------------
 
-export type AuthState = { role: string; status: string; tokenVersion: number; name: string; email: string };
+export type AuthState = {
+  role: string;
+  status: string;
+  tokenVersion: number;
+  name: string;
+  email: string;
+  /** Admins only: the human-readable unique code (ADM-10001), shown next to the name. */
+  code?: string;
+  /** Admins only: custom permission list set by a super admin; null = role defaults. */
+  permissions?: string[] | null;
+};
 
 const loadAuthState = async (kind: SubjectType, subjectId: string): Promise<AuthState | null> => {
-  const doc =
-    kind === "user"
-      ? await User.findById(subjectId).select("role status tokenVersion name email").lean()
-      : await Admin.findOne({ _id: subjectId, deletedAt: null }).select("role status tokenVersion name email").lean();
-  if (!doc) return null;
-  return { role: doc.role, status: doc.status, tokenVersion: doc.tokenVersion ?? 0, name: doc.name, email: doc.email };
+  if (kind === "user") {
+    const user = await User.findById(subjectId).select("role status tokenVersion name email").lean();
+    if (!user) return null;
+    return { role: user.role, status: user.status, tokenVersion: user.tokenVersion ?? 0, name: user.name, email: user.email };
+  }
+  const admin = await Admin.findOne({ _id: subjectId, deletedAt: null })
+    .select("role status tokenVersion name email code permissions")
+    .lean();
+  if (!admin) return null;
+  return {
+    role: admin.role,
+    status: admin.status,
+    tokenVersion: admin.tokenVersion ?? 0,
+    name: admin.name,
+    email: admin.email,
+    code: admin.code,
+    permissions: Array.isArray(admin.permissions) ? admin.permissions : null,
+  };
 };
 
 const getAuthState = (kind: SubjectType, subjectId: string) =>

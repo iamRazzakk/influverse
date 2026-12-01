@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { ROUTES } from '@/constants/routes';
 import { useAppSelector } from '@/store/hooks';
 import { useLogoutMutation } from '@/lib/api/authApi';
+import { can, PERMISSION } from '@/lib/permissions';
 import {
   useGetNotificationsQuery,
   useGetUnreadNotificationCountQuery,
@@ -63,12 +64,17 @@ export const Topbar: React.FC<TopbarProps> = () => {
       icon: <Settings className="w-4 h-4" />,
       onClick: () => navigate(ROUTES.DASHBOARD.SETTINGS),
     },
-    {
-      id: 'team',
-      label: 'Team',
-      icon: <Users className="w-4 h-4" />,
-      onClick: () => navigate(ROUTES.DASHBOARD.TEAM),
-    },
+    // Team management is super admin only (`team.manage`).
+    ...(can(currentUser, PERMISSION.teamManage)
+      ? [
+          {
+            id: 'team',
+            label: 'Team',
+            icon: <Users className="w-4 h-4" />,
+            onClick: () => navigate(ROUTES.DASHBOARD.TEAM),
+          },
+        ]
+      : []),
     {
       id: 'logout',
       label: 'Sign Out',

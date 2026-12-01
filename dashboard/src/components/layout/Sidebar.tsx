@@ -19,15 +19,18 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { can, PAGE_PERMISSION, PERMISSION } from '@/lib/permissions';
 import { AppLogo } from '@/components/shared/AppLogo';
 
 export const Sidebar: React.FC = () => {
   const navigate = useNavigate();
   const currentUser = useAppSelector((state) => state.auth.currentUser);
   const [logout] = useLogoutMutation();
-  // Support threads with unread user messages. Every admin role has tickets.manage, so this never 403s.
+  // Support threads with unread user messages — only for admins who may handle support (else 403).
   // Shares the cache entry with the Support page, which polls faster while it is open.
+  const canSupport = can(currentUser, PERMISSION.ticketsManage);
   const { data: unreadSupportChats = 0 } = useGetSupportUnreadCountQuery(undefined, {
+    skip: !canSupport,
     pollingInterval: 60_000,
     skipPollingIfUnfocused: true,
   });
@@ -79,7 +82,7 @@ export const Sidebar: React.FC = () => {
       path: ROUTES.DASHBOARD.SETTINGS,
       icon: <Settings className="w-[18px] h-[18px]" />,
     },
-  ];
+  ].filter((item) => can(currentUser, PAGE_PERMISSION[item.path] ?? null));
 
   const handleLogout = async () => {
     await logout().unwrap().catch(() => undefined);
@@ -157,8 +160,9 @@ export const Sidebar: React.FC = () => {
             <p className="text-xs font-black text-neutral-950 truncate">
               {currentUser?.name}
             </p>
-            <p className="text-[10px] font-bold text-neutral-400 capitalize truncate">
-              {currentUser?.role?.replace('_', ' ')}
+            <p className="text-[10px] font-bold text-neutral-400 truncate">
+              <span className="capitalize">{currentUser?.role?.replace('_', ' ')}</span>
+              {currentUser?.code ? ` · ${currentUser.code}` : ''}
             </p>
           </div>
         </div>
