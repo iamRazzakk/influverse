@@ -1,4 +1,5 @@
 import { Emitter } from "@socket.io/redis-emitter";
+import type Redis from "ioredis";
 import { createRedisConnection } from "../config/redis.config";
 import { rooms } from "./rooms";
 
@@ -7,10 +8,22 @@ import { rooms } from "./rooms";
  * Never `io.emit()` (to everyone) — every emit targets a room (audit #8).
  */
 let emitter: Emitter | null = null;
+let emitterRedis: Redis | null = null;
 
 const getEmitter = (): Emitter => {
-  if (!emitter) emitter = new Emitter(createRedisConnection("socket-emitter"));
+  if (!emitter) {
+    emitterRedis = createRedisConnection("socket-emitter");
+    emitter = new Emitter(emitterRedis);
+  }
   return emitter;
+};
+
+/** Closes the emitter's Redis connection (shutdown / tests). Safe to call when it was never used. */
+export const closeSocketEmitter = async (): Promise<void> => {
+  const client = emitterRedis;
+  emitter = null;
+  emitterRedis = null;
+  await client?.quit().catch(() => client.disconnect());
 };
 
 export const socketEmit = {

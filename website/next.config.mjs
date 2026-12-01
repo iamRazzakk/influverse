@@ -1,5 +1,5 @@
 /** Same default as src/lib/api/core.ts → BACKEND_URL. */
-const BACKEND_URL = (process.env.NEXT_PUBLIC_API_URL || 'http://2.24.156.101:5000/api/v1').replace(/\/$/, '');
+const BACKEND_URL = (process.env.NEXT_PUBLIC_API_URL || 'https://api.influverse.ch/api/v1').replace(/\/$/, '');
 
 /** @type {import('next').NextConfig} */
 /**

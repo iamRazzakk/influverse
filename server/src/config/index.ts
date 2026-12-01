@@ -96,6 +96,18 @@ if (!parsed.success) {
 
 const env = parsed.data;
 
+/** `https://influverse.ch` → [it, `https://www.influverse.ch`] (and the reverse). IPs / localhost stay as they are. */
+const withWwwVariant = (url: string): string[] => {
+  try {
+    const u = new URL(url);
+    if (u.hostname === "localhost" || /^[\d.]+$/.test(u.hostname) || !u.hostname.includes(".")) return [url];
+    const other = u.hostname.startsWith("www.") ? u.hostname.slice(4) : `www.${u.hostname}`;
+    return [url, `${u.protocol}//${other}${u.port ? `:${u.port}` : ""}`];
+  } catch {
+    return [url];
+  }
+};
+
 const config = {
   env: env.NODE_ENV,
   isProd: env.NODE_ENV === "production",
@@ -109,10 +121,15 @@ const config = {
     dashboard: env.DASHBOARD_URL,
   },
   websiteRevalidateSecret: env.WEBSITE_REVALIDATE_SECRET,
-  /** CORS + socket.io whitelist. Defaults to website + dashboard URLs if CORS_ORIGINS is not set. */
-  corsOrigins: env.CORS_ORIGINS.length
-    ? env.CORS_ORIGINS
-    : [env.WEBSITE_URL, env.DASHBOARD_URL],
+  /**
+   * CORS + socket.io whitelist: the website (with and without `www.`) and dashboard are always allowed,
+   * plus anything extra in CORS_ORIGINS. Setting CORS_ORIGINS can no longer drop the site itself.
+   */
+  corsOrigins: [
+    ...new Set(
+      [...withWwwVariant(env.WEBSITE_URL), env.DASHBOARD_URL, ...env.CORS_ORIGINS].map((o) => o.replace(/\/+$/, "")),
+    ),
+  ],
 
   databaseUrl: env.DATABASE_URL,
   redisUrl: env.REDIS_URL,

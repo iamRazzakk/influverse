@@ -5,8 +5,8 @@ import path from 'path';
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
-  // Backend origin without the /api/v1 suffix, e.g. http://2.24.156.101:5000
-  const backendOrigin = (env.VITE_API_URL || 'http://2.24.156.101:5000/api/v1').replace(/\/api\/v\d+\/?$/, '');
+  // Backend origin without the /api/v1 suffix, e.g. https://api.influverse.ch
+  const backendOrigin = (env.VITE_API_URL || 'https://api.influverse.ch/api/v1').replace(/\/api\/v\d+\/?$/, '');
   const apiProxy = {
     '/api/v1': { target: backendOrigin, changeOrigin: true, xfwd: true },
   };
