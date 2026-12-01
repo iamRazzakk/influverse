@@ -4,7 +4,7 @@ import type { ApiClient, ApiEnvelope, FieldError, Paginated, QueryParams, SendFn
  * Real backend URL incl. version prefix. Used by the Next.js server (RSC, middleware) and by the
  * `/api/v1` rewrite in next.config.mjs. Browsers never call it directly; they use `/api/v1`.
  */
-export const BACKEND_URL = (process.env.NEXT_PUBLIC_API_URL || 'http://10.10.26.159:9990/api/v1').replace(/\/$/, '');
+export const BACKEND_URL = (process.env.NEXT_PUBLIC_API_URL || 'http://2.24.156.101:5000/api/v1').replace(/\/$/, '');
 
 /** Cookie names set by the backend (server/src/app/modules/auth/auth.constant.ts). */
 export const ACCESS_COOKIE = 'at';

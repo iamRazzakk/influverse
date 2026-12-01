@@ -26,12 +26,12 @@ const bool = z
 
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
-  PORT: z.coerce.number().int().positive().default(9990),
+  PORT: z.coerce.number().int().positive().default(5000),
   /** 0.0.0.0 = listen on every interface, so both http://localhost:PORT and http://<LAN-IP>:PORT work */
   IP: z.string().default("0.0.0.0"),
   /** true (default): the API process also runs the background jobs (emails etc.). false: run worker.ts separately. */
   RUN_WORKER_IN_API: z.enum(["true", "false"]).default("true").transform((v) => v === "true"),
-  API_URL: z.string().url().default("http://localhost:9990"),
+  API_URL: z.string().url().default("http://localhost:5000"),
   WEBSITE_URL: z.string().url().default("http://localhost:3000"),
   DASHBOARD_URL: z.string().url().default("http://localhost:5173"),
   CORS_ORIGINS: csv,

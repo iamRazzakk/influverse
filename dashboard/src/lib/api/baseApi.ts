@@ -15,7 +15,7 @@ import { setAccessToken, signedOut } from '@/store/slices/authSlice';
  */
 export const API_URL = import.meta.env.DEV
   ? '/api/v1'
-  : (import.meta.env.VITE_API_URL || 'http://10.10.26.159:9990/api/v1').replace(/\/$/, '');
+  : (import.meta.env.VITE_API_URL || 'http://2.24.156.101:5000/api/v1').replace(/\/$/, '');
 
 /** Every server response looks like this (see server/src/shared/sendResponse.ts). */
 export interface ApiEnvelope<T> {

@@ -26,7 +26,7 @@ const originOf = (url: string | undefined) => {
 const ALLOWED_HOSTS = new Set(
   [
     ...STATIC_HOSTS,
-    originOf(process.env.NEXT_PUBLIC_API_URL || 'http://10.10.26.159:9990/api/v1'),
+    originOf(process.env.NEXT_PUBLIC_API_URL || 'http://2.24.156.101:5000/api/v1'),
     ...(process.env.NEXT_PUBLIC_IMAGE_HOSTS || '')
       .split(',')
       .map((h) => h.trim())
