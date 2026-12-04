@@ -21,6 +21,18 @@ const isProd = process.env.NODE_ENV === 'production';
  */
 const forceHttps = process.env.FORCE_HTTPS === 'true';
 const backend = new URL(BACKEND_URL);
+/**
+ * The chat socket connects from the browser straight to NEXT_PUBLIC_API_URL (REST goes through the
+ * /api/v1 proxy, so it keeps working either way). An http API on an https site is blocked as mixed
+ * content: messages then only show after a reload. Fail the build instead of shipping that.
+ */
+if (backend.protocol === 'http:' && isProd) {
+  const msg =
+    `NEXT_PUBLIC_API_URL is plain http (${BACKEND_URL}). On an https site the browser blocks the chat ` +
+    `socket, so messages only appear after a reload. Use https://api.influverse.ch/api/v1.`;
+  if (forceHttps) throw new Error(msg);
+  console.warn(`\n⚠  ${msg}\n`);
+}
 const backendOrigin = backend.origin;
 const backendWs = `${backend.protocol === 'https:' ? 'wss:' : 'ws:'}//${backend.host}`;
 // Dev serves uploads/sockets over plain http from several local hosts (localhost, LAN IP).
