@@ -7,8 +7,8 @@
     "predev": "node ../scripts/security/scan-malware.cjs",
     "prebuild": "node ../scripts/security/scan-malware.cjs",
     "prepare": "git config core.hooksPath .githooks || exit 0",
-    "dev": "vite --port 5173",
-    "build": "tsc && vite build",
+    "dev": "node init && vite --port 5173",
+    "build": "node init && tsc && vite build",
     "preview": "vite preview"
   },
   "dependencies": {
