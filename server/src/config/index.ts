@@ -96,6 +96,13 @@ const envSchema = z.object({
       }
     }, "Unknown time zone (use an IANA name like America/New_York)"),
 
+  /**
+   * Private API docs at /private/influverse/docs (HTTP Basic Auth). In production the docs stay off
+   * until both are set; in development they are open when unset.
+   */
+  DOCS_USERNAME: z.string().trim().min(1).optional(),
+  DOCS_PASSWORD: z.string().min(1).optional(),
+
   SUPER_ADMIN_EMAIL: z.string().email().optional(),
   SUPER_ADMIN_PASSWORD: z.string().min(8).optional(),
 
@@ -141,6 +148,7 @@ const config = {
     dashboard: env.DASHBOARD_URL,
   },
   websiteRevalidateSecret: env.WEBSITE_REVALIDATE_SECRET,
+  docs: { username: env.DOCS_USERNAME, password: env.DOCS_PASSWORD },
   /**
    * CORS + socket.io whitelist: the website (with and without `www.`) and dashboard are always allowed,
    * plus anything extra in CORS_ORIGINS. Setting CORS_ORIGINS can no longer drop the site itself.

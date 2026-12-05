@@ -37,6 +37,9 @@ const make = (
     skip: (req, res) => config.isTest || (extra.skip ? extra.skip(req, res) : false),
   });
 
+/** Private API docs (Basic Auth): enough to browse, too few to guess the password. */
+export const docsLimiter = make("docs", 15 * 60_000, 120, "Too many requests, please try again later");
+
 /** All of /api/v1 per IP — generous enough for normal browsing, blocks scrapers / floods. */
 export const apiLimiter = make("api", 60_000, 300, "Too many requests, please try again later");
 

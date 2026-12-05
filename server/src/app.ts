@@ -12,7 +12,8 @@ import { Morgan } from "./shared/morgan";
 import globalErrorHandler from "./app/middlewares/globalErrorHandler";
 import requestId from "./app/middlewares/requestId";
 import sanitizeInput from "./app/middlewares/sanitizeInput";
-import { apiLimiter } from "./shared/rateLimiter";
+import { apiLimiter, docsLimiter } from "./shared/rateLimiter";
+import docsRouter, { DOCS_PATH } from "./apiDocs/docs.routes";
 import router from "./app/routes";
 import handleStripeWebhook from "./integrations/stripeWebhook";
 import { pingRedis } from "./config/redis.config";
@@ -86,6 +87,9 @@ app.use(
   },
   express.static(path.join(LOCAL_ROOT, "public"), { fallthrough: false, maxAge: "7d", index: false }),
 );
+
+/** Private Swagger docs, generated from the routes below (Basic Auth: DOCS_USERNAME / DOCS_PASSWORD). */
+app.use(DOCS_PATH, docsLimiter, docsRouter);
 
 app.use("/api/v1", apiLimiter, router);
 

@@ -9,6 +9,7 @@ import { SessionService } from "../modules/auth/session.service";
 import { AdminRole, hasPermission, Permission } from "../modules/admin/admin.constant";
 import { UserRole, USER_STATUS } from "../modules/user/user.constant";
 import { ADMIN_STATUS } from "../modules/admin/admin.constant";
+import { tagDoc } from "../../apiDocs/meta";
 
 /**
  * Where the access token comes from:
@@ -75,9 +76,8 @@ const authenticate = async (kind: SubjectType, req: Request) => {
 };
 
 /** Brand / creator. Without `roles`, any logged-in user is allowed. */
-export const userAuth =
-  (...roles: UserRole[]) =>
-  async (req: Request, _res: Response, next: NextFunction) => {
+export const userAuth = (...roles: UserRole[]) =>
+  tagDoc(async (req: Request, _res: Response, next: NextFunction) => {
     try {
       const { claims, state } = await authenticate("user", req);
       if (state.status === USER_STATUS.suspended) throw new ApiError(StatusCodes.FORBIDDEN, "Account is suspended");
@@ -90,16 +90,15 @@ export const userAuth =
     } catch (error) {
       next(error);
     }
-  };
+  }, { auth: { kind: "user", roles } });
 
 /**
  * Dashboard admin. Permissions are resolved server-side on every request from the admin's role and
  * the custom list a super admin picked (never from the token), so access changes apply immediately.
  * Hiding a page in the dashboard is only cosmetic — this check is what actually protects the data.
  */
-export const adminAuth =
-  (...permissions: Permission[]) =>
-  async (req: Request, _res: Response, next: NextFunction) => {
+export const adminAuth = (...permissions: Permission[]) =>
+  tagDoc(async (req: Request, _res: Response, next: NextFunction) => {
     try {
       const { claims, state } = await authenticate("admin", req);
       if (state.status !== ADMIN_STATUS.active) throw new ApiError(StatusCodes.FORBIDDEN, "Admin account is not active");
@@ -121,10 +120,10 @@ export const adminAuth =
     } catch (error) {
       next(error);
     }
-  };
+  }, { auth: { kind: "admin", permissions } });
 
 /** On public routes: attach the user if logged in (e.g. saved state), otherwise silently continue */
-export const optionalUserAuth = async (req: Request, _res: Response, next: NextFunction) => {
+export const optionalUserAuth = tagDoc(async (req: Request, _res: Response, next: NextFunction) => {
   if (!hasUserCredential(req)) return next();
   try {
     const { claims, state } = await authenticate("user", req);
@@ -135,4 +134,4 @@ export const optionalUserAuth = async (req: Request, _res: Response, next: NextF
     /* public route — invalid token ignore */
   }
   next();
-};
+}, { auth: { kind: "optionalUser" } });
